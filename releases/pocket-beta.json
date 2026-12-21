@@ -1,12 +1,18 @@
 {
   "version": "v2.34.0",
   "notes_url": "https://raw.githubusercontent.com/wenzi7777/New-Horizons-Studio/studio-v2.34.0/releases/notes/studio-v2.34.0.md",
-  "released_at": "2026-12-21T20:44:53.229Z",
+  "released_at": "2026-12-21T21:12:49.454Z",
   "assets": {
     "android": {
       "url": "https://github.com/wenzi7777/New-Horizons-Studio/releases/download/studio-v2.34.0/nh-pocket-v2.34.0.apk",
       "sha256": "a309468c76c832f0a2c70c4becfef3e386ae3e943161c6f3a050677070e9bd53",
-      "size": 105141721
+      "size": 105141721,
+      "virustotal": {
+        "url": "https://www.virustotal.com/gui/file/a309468c76c832f0a2c70c4becfef3e386ae3e943161c6f3a050677070e9bd53",
+        "malicious": 0,
+        "suspicious": 0,
+        "scanned_at": "2026-12-21T20:58:49.314Z"
+      }
     }
   }
 }
