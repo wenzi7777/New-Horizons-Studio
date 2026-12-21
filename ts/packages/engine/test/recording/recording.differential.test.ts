@@ -147,6 +147,11 @@ describe.skipIf(!hasPython)('recording, differential against the Desktop backend
       [...hdrRange],
       [...hdrRange, 0x03, 4, 1, 0xfa, 0x00, 0x00],
       [...hdrRange, 0x03, 4, 1, 0xfa, 0x00, 0x31],
+      // Adaptive readout (v2.12): cell_status -- under / invalid cells, all ok
+      // (no cell_status), and a whole frame invalid.
+      [...hdrRange, 0x04, 2, 0x00, 0xd0],
+      [...hdrRange, 0x04, 2, 0x00, 0x00],
+      [...hdrRange, 0x03, 4, 1, 0xfa, 0x00, 0x31, 0x04, 2, 0x01, 0xff],
     ];
     extras.forEach((extraTlv, k) =>
       s.advance(17).frame({ frameId: 9 + k, timestamp: (epoch += 17), flags: FLAG.EPOCH, matrix: floats(4), extraTlv }),

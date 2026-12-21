@@ -106,6 +106,25 @@ export function csvRangeCells(rangeCells: Dict | null): [string, string] {
   return [levels, hex];
 }
 
+/**
+ * service._csv_cell_status: the cell_status column of a frame (adaptive
+ * readout) -- each cell's 2-bit status (0 ok, 1 under, 2 over, 3 invalid)
+ * packed as on the wire in lowercase hex, "" when every cell is ok.
+ */
+export function csvCellStatus(cellStatus: Dict | null): string {
+  if (cellStatus === null) return '';
+  const codeList = Array.isArray(cellStatus.codes) ? (cellStatus.codes as unknown[]) : [];
+  const codes = codeList.map((code) => Math.trunc(Number(code)) & 3);
+  if (!codes.some((code) => code !== 0)) return '';
+  const packed = new Uint8Array(Math.ceil(codes.length / 4));
+  codes.forEach((code, index) => {
+    packed[index >> 2] = (packed[index >> 2] ?? 0) | (code << (2 * (index & 3)));
+  });
+  let hex = '';
+  for (const byte of packed) hex += byte.toString(16).padStart(2, '0');
+  return hex;
+}
+
 export class DeviceRecorder {
   static readonly APP_EVENT_POLL_SEC = 0.5;
   static readonly APP_EVENT_STREAM_CHECK_SEC = 5.0;
@@ -317,6 +336,8 @@ export class DeviceRecorder {
     const frameRange = isDict(payload.range) ? (payload.range as Dict) : null;
     // Auto range v2: which cells were re-read at a lower Vref / out of range.
     const rangeCells = isDict(payload.range_cells) ? (payload.range_cells as Dict) : null;
+    // Adaptive readout: each cell's status (ok / under / over / invalid).
+    const cellStatus = isDict(payload.cell_status) ? (payload.cell_status as Dict) : null;
     const timestamp = csvTimestampMs(payload, nowUs);
     const timeRef = csvTimeRef(payload);
     const frameSeq = frameSeqOf(payload);
@@ -342,7 +363,10 @@ export class DeviceRecorder {
         // v2.0.F only: this frame's unit (mV / uS), Vref and clipped rows.
         // Auto range v2 (same frames): the re-read levels' Vrefs ("330;100")
         // and each cell's 2-bit code packed as on the wire, in hex.
-        ...(frameRange !== null ? ['range_unit', 'vref_mv', 'saturated_rows', 'hdr_levels', 'cell_codes'] : []),
+        // Adaptive readout (v2.12): each cell's status packed the same way.
+        ...(frameRange !== null
+          ? ['range_unit', 'vref_mv', 'saturated_rows', 'hdr_levels', 'cell_codes', 'cell_status']
+          : []),
       ]);
     const row = csvRowText([
       csvInt(timestamp),
@@ -359,6 +383,7 @@ export class DeviceRecorder {
             csvInt(Number(frameRange.vref_mv ?? 0)),
             csvInt(Number(frameRange.saturated_rows ?? 0)),
             ...csvRangeCells(rangeCells),
+            csvCellStatus(cellStatus),
           ]
         : []),
     ]);

@@ -10,6 +10,8 @@ import {
   EXT_APP_EVENT,
   EXT_RANGE,
   EXT_RANGE_CELLS,
+  EXT_CELL_STATUS,
+  CELL_STATUS_FLAG_FRAME_INVALID,
   FLAG_BATTERY,
   FLAG_EPOCH_VALID,
   FLAG_EXTENSIONS,
@@ -119,6 +121,8 @@ export type ParsedPacket = {
   range: FrameRange | null;
   /** Auto range v2: which cells were re-read / out of range; null when none were. */
   range_cells: RangeCells | null;
+  /** Adaptive readout: each cell's status; null = every cell ok. */
+  cell_status: CellStatusBlock | null;
   flags: number;
   device_epoch_ms?: number;
 };
@@ -141,6 +145,13 @@ export type FrameRange = {
  * that level, 3 out of range -- a lower bound).
  */
 export type RangeCells = { levels_mv: number[]; codes: number[] };
+
+/**
+ * The cell_status TLV (adaptive readout, firmware v2.12), packet_parser.decode_cell_status:
+ * whether the whole frame is invalid, and a status per cell (0 ok, 1 under,
+ * 2 over, 3 invalid -- an invalid cell's value is no measurement).
+ */
+export type CellStatusBlock = { frame_invalid: boolean; codes: number[] };
 
 type Extension = { type: number; value: Uint8Array };
 
@@ -257,10 +268,20 @@ export function decodeRangeCells(value: Uint8Array, cellCount: number): RangeCel
   return { levels_mv: levelsMv, codes };
 }
 
+/** decode_cell_status: null when the value is not exactly one for `cellCount` cells. */
+export function decodeCellStatus(value: Uint8Array, cellCount: number): CellStatusBlock | null {
+  if (value.length < 1 || cellCount < 0) return null;
+  if (value.length !== 1 + Math.ceil(cellCount / 4)) return null;
+  const codes: number[] = [];
+  for (let i = 0; i < cellCount; i++) codes.push((value[1 + (i >> 2)]! >> (2 * (i & 3))) & 3);
+  return { frame_invalid: (value[0]! & CELL_STATUS_FLAG_FRAME_INVALID) !== 0, codes };
+}
+
 function extensionIsKnown(item: Extension, cellCount: number): boolean {
   if (item.type === EXT_APP_EVENT) return decodeAppEvent(item.value) !== null;
   if (item.type === EXT_RANGE) return decodeRange(item.value) !== null;
   if (item.type === EXT_RANGE_CELLS) return decodeRangeCells(item.value, cellCount) !== null;
+  if (item.type === EXT_CELL_STATUS) return decodeCellStatus(item.value, cellCount) !== null;
   return false;
 }
 
@@ -411,6 +432,7 @@ export function parseBinaryPacket(packet: Uint8Array, sensorCount: number | null
   const appEvents: AppEvent[] = [];
   let range: FrameRange | null = null;
   let rangeCells: RangeCells | null = null;
+  let cellStatus: CellStatusBlock | null = null;
   for (const item of extensions) {
     if (item.type === EXT_RANGE) {
       range ??= decodeRange(item.value);
@@ -418,6 +440,10 @@ export function parseBinaryPacket(packet: Uint8Array, sensorCount: number | null
     }
     if (item.type === EXT_RANGE_CELLS) {
       rangeCells ??= decodeRangeCells(item.value, count);
+      continue;
+    }
+    if (item.type === EXT_CELL_STATUS) {
+      cellStatus ??= decodeCellStatus(item.value, count);
       continue;
     }
     if (item.type !== EXT_APP_EVENT) continue;
@@ -446,6 +472,7 @@ export function parseBinaryPacket(packet: Uint8Array, sensorCount: number | null
     app_events: appEvents,
     range,
     range_cells: rangeCells,
+    cell_status: cellStatus,
     flags,
   };
   if (epochMs !== null) result.device_epoch_ms = epochMs;

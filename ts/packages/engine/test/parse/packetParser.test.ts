@@ -32,6 +32,7 @@ type FixtureCase = {
     app_events?: (Record<string, unknown> & { value: number | null })[];
     range?: Record<string, unknown> | null;
     range_cells?: { levels_mv: number[]; codes: number[] } | null;
+    cell_status?: { frame_invalid: boolean; codes: number[] } | null;
     battery: Record<string, number> | null;
   };
 };
@@ -86,7 +87,11 @@ describe.skipIf(!hasFixtures)('spec/fixtures/packets.json', () => {
     expect(parsed.range).toEqual(e.range ?? null);
     // range_cells (auto range v2): only where cells were re-read / out of range.
     expect(parsed.range_cells).toEqual(e.range_cells ?? null);
-    expect(parsed.extensions.length).toBe(expectedEvents.length + (e.range ? 1 : 0) + (e.range_cells ? 1 : 0));
+    // cell_status (adaptive readout, v2.12): only where a cell is not ok.
+    expect(parsed.cell_status).toEqual(e.cell_status ?? null);
+    expect(parsed.extensions.length).toBe(
+      expectedEvents.length + (e.range ? 1 : 0) + (e.range_cells ? 1 : 0) + (e.cell_status ? 1 : 0),
+    );
   });
 
   it('range_cells parses with a known sensor count too', () => {
