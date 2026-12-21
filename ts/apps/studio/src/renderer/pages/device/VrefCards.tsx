@@ -18,7 +18,8 @@ type RfbRow = { row: number; off_mv: number; on_mv: number; rfb_ohm: number; off
 type SweepResult = { rows: number; cols: number; steps: SweepStep[]; calibration: SweepCalibration; fallbackRfbOhm: number };
 
 const SAFE_VREF_MV = 330;
-const MIN_VREF_MV = 100;
+// The firmware's floor (kVrefMinMv): 100 mV until v2.12.0-beta.7, which refuses less itself.
+const MIN_VREF_MV = 50;
 // The firmware's defaults (VrefPolicy.h): the ceiling, and where the GPIO45 strap starts to be
 // at risk on a reset that skips the shutdown handler.
 const DEFAULT_LIMIT_MV = 700;
@@ -126,6 +127,8 @@ export function VrefCards({ status, disabled, busy, send }: { status: Record<str
   // range.readout, and then the switch is not offered.
   const readout = range.readout && typeof range.readout === 'object' ? (range.readout as Record<string, unknown>) : null;
   const adaptiveNow = readout?.adaptive === true;
+  // The adaptive readout on its own (fixed Vref) is a developer setting; auto range includes it.
+  const devMode = status.dev_mode === true;
   const knownRows = num(range.rfb_known_rows) ?? 0;
   const saturatedRows = num(range.saturated_rows);
 
@@ -232,7 +235,9 @@ export function VrefCards({ status, disabled, busy, send }: { status: Record<str
   async function applyMode() {
     if (modeDraft !== 'raw' && !calibrated) return;
     if (modeDraft === modeNow) return;
-    await ask(ds('rangeApply'), { command: 'set_range', mode: modeDraft });
+    // Auto range carries the adaptive readout (firmware v2.12.0-beta.7 turns it on
+    // by itself; sent along for the betas before it).
+    await ask(ds('rangeApply'), modeDraft === 'auto' && readout ? { command: 'set_range', mode: modeDraft, adaptive: true } : { command: 'set_range', mode: modeDraft });
   }
 
   async function applyRangeSettings() {
@@ -375,7 +380,26 @@ export function VrefCards({ status, disabled, busy, send }: { status: Record<str
         {modeNow !== 'raw' && rfbValid && unmeasuredRows > 0 ? <p className="field-note">{ds('rfbUnmeasuredRowsHint', { n: unmeasuredRows })}</p> : null}
       </div>
 
-      {readout && modeNow !== 'raw' ? (
+      {readout && modeNow === 'auto' ? (
+        <div className="settings-subsection">
+          {adaptiveNow ? (
+            <p className="field-note">
+              {ds('readoutStatus', {
+                period: ((num(readout.frame_period_us) ?? 0) / 1000).toFixed(1),
+                max: ((num(readout.frame_period_max_us) ?? 0) / 1000).toFixed(1),
+                floor: num(readout.fps_floor) ?? 45,
+                misses: num(readout.floor_misses) ?? 0,
+                slots: num(readout.tracker_slots) ?? 0,
+                skips: num(readout.tracker_skips) ?? 0,
+                invalid: num(readout.invalid_cells) ?? 0,
+                over: num(readout.over_cells) ?? 0,
+              })}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+
+      {readout && modeNow === 'conductance' && (devMode || adaptiveNow) ? (
         <div className="settings-subsection">
           <h4>{ds('readoutTitle')}</h4>
           <div className="field-grid">
@@ -594,7 +618,7 @@ export function VrefCards({ status, disabled, busy, send }: { status: Record<str
           <p className="field-note">{ds('sweepCopy')}</p>
           {!rfbValid ? <Notice>{ds('sweepNeedsRfb')}</Notice> : null}
           <div className="field-grid three">
-            <Field label={ds('sweepStart')}>{(id) => <NumberInput id={id} min={100} step={10} value={sweepStart} onChange={(e) => setSweepStart(e.target.value)} />}</Field>
+            <Field label={ds('sweepStart')}>{(id) => <NumberInput id={id} min={MIN_VREF_MV} step={10} value={sweepStart} onChange={(e) => setSweepStart(e.target.value)} />}</Field>
             <Field label={ds('sweepStop')}>{(id) => <NumberInput id={id} min={100} step={10} value={sweepStop} onChange={(e) => setSweepStop(e.target.value)} />}</Field>
             <Field label={ds('sweepStep')}>{(id) => <NumberInput id={id} min={10} step={10} value={sweepStep} onChange={(e) => setSweepStep(e.target.value)} />}</Field>
             <Field label={ds('sweepSettle')}>{(id) => <NumberInput id={id} min={20} max={1000} step={10} value={sweepSettle} onChange={(e) => setSweepSettle(e.target.value)} />}</Field>

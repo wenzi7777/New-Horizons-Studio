@@ -480,7 +480,8 @@ export function DeviceScreen({ uid }: { uid: string }) {
                 onPress={() => void run('range_mode', { kind: 'range_mode', mode: modeDraft })}
               />
             </View>
-            {adaptiveNow !== null && device.vref.mode !== 'raw' ? (
+            {/* Auto range carries the adaptive readout; on its own (conductance, fixed Vref) it is a developer setting. */}
+            {adaptiveNow !== null && device.vref.mode === 'conductance' && (device.devMode?.enabled === true || adaptiveNow) ? (
               <>
                 <Divider inset={0} />
                 <SwitchRow
