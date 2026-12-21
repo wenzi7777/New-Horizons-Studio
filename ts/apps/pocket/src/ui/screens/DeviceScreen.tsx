@@ -1,6 +1,7 @@
 import { Stack, useRouter } from 'expo-router';
 import {
   Activity,
+  BatteryCharging,
   Bug,
   CircleDot,
   Cpu,
@@ -464,13 +465,7 @@ export function DeviceScreen({ uid }: { uid: string }) {
                   setModeDraft(value);
                 }}
               />
-              <Caption>
-                {modeDraft === 'raw'
-                  ? t('rangeReadingRawHint')
-                  : modeDraft === 'conductance'
-                    ? t('rangeReadingConductanceHint')
-                    : t('rangeReadingAutoHint', { ceil: device.vref.autoCeilingMv ?? 700 })}
-              </Caption>
+              <Caption>{t(`rangeSummary_${modeDraft}`)}</Caption>
               {!device.vref.calibrated ? <Caption>{t('rangeNeedsRfb')}</Caption> : null}
               <Button
                 label={t('onOffApply')}
@@ -556,6 +551,19 @@ export function DeviceScreen({ uid }: { uid: string }) {
         <Divider />
         <FactRow label={t('infoBattery')} value={battery ?? '-'} />
         <Divider />
+        {battery !== null ? (
+          <>
+            <ActionRow
+              label={t('batteryResync')}
+              icon={BatteryCharging}
+              busy={busy === 'battery_resync'}
+              disabled={offline}
+              onPress={() => run('battery_resync', { kind: 'battery_resync' }, undefined, t('batteryResyncDone'))}
+            />
+            <Caption style={{ paddingHorizontal: 16, paddingBottom: 14 }}>{t('batteryResyncCopy')}</Caption>
+            <Divider />
+          </>
+        ) : null}
         <FactRow label={t('infoMatrix')} value={device.matrix ? t('matrixValue', { rows: device.matrix.rows, cols: device.matrix.cols }) : '-'} />
       </Card>
 

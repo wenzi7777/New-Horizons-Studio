@@ -27,6 +27,9 @@ const STRAP_MARGIN_MV = 700;
 const STRAP_RISK_MV = 800;
 // kVrefAbsoluteMaxMv: the most the firmware lets the operator ask for.
 const VREF_MAX_MV = 2000;
+// set_range col_series_ohm (firmware v2.12.0-beta.8): the v2.0.F default and the most it takes.
+const SERIES_DEFAULT_OHM = 25;
+const SERIES_MAX_OHM = 200;
 /** How long a command's own answer outranks the status: a poll already on its way, not forever. */
 const ANSWER_FRESH_MS = 10_000;
 
@@ -150,6 +153,10 @@ export function VrefCards({ status, disabled, busy, send }: { status: Record<str
   useEffect(() => { setAdaptiveDraft(adaptiveNow); }, [adaptiveNow]);
   const [hdrDraft, setHdrDraft] = useState(hdrNow);
   useEffect(() => { setHdrDraft(hdrNow); }, [hdrNow]);
+  // v2.12.0-beta.8: the column's series resistance taken off conductance (null: older firmware).
+  const seriesNow = num(range.col_series_ohm);
+  const [seriesDraft, setSeriesDraft] = useState(seriesNow !== null ? String(seriesNow) : '');
+  useEffect(() => { if (seriesNow !== null) setSeriesDraft(String(seriesNow)); }, [seriesNow]);
   // The reading mode is chosen from a menu and sent with Apply.
   const [modeDraft, setModeDraft] = useState<RangeMode>(modeNow);
   const [sweepStart, setSweepStart] = useState('100');
@@ -240,9 +247,6 @@ export function VrefCards({ status, disabled, busy, send }: { status: Record<str
     await ask(ds('rangeApply'), modeDraft === 'auto' && readout ? { command: 'set_range', mode: modeDraft, adaptive: true } : { command: 'set_range', mode: modeDraft });
   }
 
-  async function applyRangeSettings() {
-    await ask(ds('rangeApply'), { command: 'set_range', leak_comp: leakDraft });
-  }
 
   async function clearRfb() {
     // The table measured here is gone on the device too.
@@ -297,6 +301,54 @@ export function VrefCards({ status, disabled, busy, send }: { status: Record<str
   // Rows without a measured Rfb read 0 in conductance: fine where none is soldered.
   const unmeasuredRows = rfbDisplay.length - measuredRfb.length;
 
+  // Reading corrections: one form, one Apply (set_range for the range's own
+  // switches, set_readout for the adaptive readout on its own).
+  const showHdr = modeNow === 'auto' && autoPolicy !== null;
+  const showAdaptive = readout !== null && modeNow === 'conductance' && (devMode || adaptiveNow);
+  const seriesValue = fieldNumber(seriesDraft);
+  const seriesInvalid = seriesNow !== null && (seriesValue === null || seriesValue < 0 || seriesValue > SERIES_MAX_OHM);
+  const seriesDirty = seriesNow !== null && !seriesInvalid && seriesValue !== seriesNow;
+  const hdrDirty = showHdr && (hdrDraft !== hdrNow || ruleNow !== 'v2');
+  const leakDirty = leakDraft !== leakNow;
+  const adaptiveDirty = showAdaptive && adaptiveDraft !== adaptiveNow;
+  const correctionsDirty = leakDirty || seriesDirty || hdrDirty || adaptiveDirty;
+
+  async function applyCorrections() {
+    const payload: Record<string, unknown> = { command: 'set_range' };
+    if (leakDirty) payload.leak_comp = leakDraft;
+    if (seriesDirty && seriesValue !== null) payload.col_series_ohm = seriesValue;
+    if (hdrDirty) payload.auto_policy = { rule: 'v2', hdr: hdrDraft };
+    if (Object.keys(payload).length > 1 && !(await ask(ds('rangeApply'), payload))) return;
+    if (adaptiveDirty) await ask(ds('rangeApply'), { command: 'set_readout', adaptive: adaptiveDraft });
+  }
+
+  function revertCorrections() {
+    setLeakDraft(leakNow);
+    setHdrDraft(hdrNow);
+    setAdaptiveDraft(adaptiveNow);
+    setSeriesDraft(seriesNow !== null ? String(seriesNow) : '');
+  }
+
+  const readoutLine = readout
+    ? ds('readoutStatus', {
+        period: ((num(readout.frame_period_us) ?? 0) / 1000).toFixed(1),
+        max: ((num(readout.frame_period_max_us) ?? 0) / 1000).toFixed(1),
+        floor: num(readout.fps_floor) ?? 45,
+        misses: num(readout.floor_misses) ?? 0,
+        slots: num(readout.tracker_slots) ?? 0,
+        skips: num(readout.tracker_skips) ?? 0,
+        invalid: num(readout.invalid_cells) ?? 0,
+        over: num(readout.over_cells) ?? 0,
+      })
+    : null;
+  const strapNotice = strapState ? (
+    <p className={strapState === 'loaded' || strapState === 'unverified' ? 'notice warning' : 'field-note'}>
+      {ds(`vrefStrapStatus_${strapState}`)
+        .split('{ceil}').join(strapCeilingMv !== null ? String(strapCeilingMv) : '-')
+        .split('{load}').join(strapLoadNs !== null ? (strapLoadNs / 1000).toFixed(1) : '-')}
+    </p>
+  ) : null;
+
   if (vref.supported !== true) return null;
   return (
     <Card title={ds('vrefTitle')} copy={ds('vrefCopy')}>
@@ -308,36 +360,28 @@ export function VrefCards({ status, disabled, busy, send }: { status: Record<str
       ) : null}
 
       <div className="metric-row vref-status">
+        <div className="metric">
+          <span className="metric-label">{ds('rangeMode')}</span>
+          <div className="metric-value">{ds(`rangeModeShort_${modeNow}`)}</div>
+          <span className="field-note">{modeNow === 'raw' ? 'mV' : 'µS'}</span>
+        </div>
         <div className={`metric vref-zone-${zone}`}>
           <span className="metric-label">{ds('vrefMv')}</span>
           <div className="metric-value">{currentMv !== null ? `${currentMv} mV` : '-'}</div>
           <span className="field-note">{ds(`vrefZone_${zone}`)}</span>
         </div>
         <div className="metric">
-          <span className="metric-label">{ds('rfbValue')}</span>
-          <div className="metric-value">{kOhm(rfbMedian)}</div>
-          <span className="field-note">{rfbValid ? `${measuredRfb.length}/${rfbDisplay.length} ${ds('rfbRowsMeasured')}` : ds('rfbNotMeasured')}</span>
-        </div>
-        <div className="metric">
-          <span className="metric-label">{ds('rangeSaturatedShort')}</span>
-          <div className="metric-value">{saturatedRows ?? '-'}</div>
-          <span className="field-note">{calibrationOn ? ds('calSwitchStateOn') : ds('calSwitchStateOff')}</span>
+          <span className="metric-label">{ds('vrefCalibrationMetric')}</span>
+          <div className="metric-value">{calibrated ? `${measuredRfb.length}/${rfbDisplay.length}` : '-'}</div>
+          <span className="field-note">{calibrated ? ds('rfbRowsMeasured') : ds('rfbNotMeasured')}</span>
         </div>
       </div>
 
+      {/* 1. How the device reads: the one choice most people make here. */}
       <div className="settings-subsection">
         <h4>{ds('vrefReadingTitle')}</h4>
         <div className="field-grid three">
-          <Field
-            label={ds('rangeMode')}
-            hint={
-              modeDraft === 'raw'
-                ? ds('rangeReadingRawHint')
-                : modeDraft === 'conductance'
-                  ? ds('rangeReadingConductanceHint')
-                  : ds('rangeReadingAutoHint', { ceil: autoCeilingMv ?? DEFAULT_LIMIT_MV })
-            }
-          >
+          <Field label={ds('rangeMode')} hint={ds(`rangeModeSummary_${modeDraft}`)}>
             {(id) => (
               <ChoiceSegment<RangeMode>
                 label={ds('rangeMode')}
@@ -368,6 +412,16 @@ export function VrefCards({ status, disabled, busy, send }: { status: Record<str
             </button>
           </div>
         </div>
+        <Disclosure summary={ds('rangeModeDetails')}>
+          <p className="field-note">
+            {modeDraft === 'raw'
+              ? ds('rangeReadingRawHint')
+              : modeDraft === 'conductance'
+                ? ds('rangeReadingConductanceHint')
+                : ds('rangeReadingAutoHint', { ceil: autoCeilingMv ?? DEFAULT_LIMIT_MV })}
+          </p>
+          {modeDraft !== 'raw' ? <p className="field-note">{ds('rangeConductanceCalibrationHint')}</p> : null}
+        </Disclosure>
         {!calibrated ? (
           <div className="vref-needs-rfb">
             <Notice>{ds('rangeNeedsRfb')}</Notice>
@@ -376,70 +430,15 @@ export function VrefCards({ status, disabled, busy, send }: { status: Record<str
             </button>
           </div>
         ) : null}
-        {modeNow !== 'raw' ? <Notice>{ds('rangeConductanceCalibrationHint')}</Notice> : null}
         {modeNow !== 'raw' && rfbValid && unmeasuredRows > 0 ? <p className="field-note">{ds('rfbUnmeasuredRowsHint', { n: unmeasuredRows })}</p> : null}
       </div>
 
-      {readout && modeNow === 'auto' ? (
-        <div className="settings-subsection">
-          {adaptiveNow ? (
-            <p className="field-note">
-              {ds('readoutStatus', {
-                period: ((num(readout.frame_period_us) ?? 0) / 1000).toFixed(1),
-                max: ((num(readout.frame_period_max_us) ?? 0) / 1000).toFixed(1),
-                floor: num(readout.fps_floor) ?? 45,
-                misses: num(readout.floor_misses) ?? 0,
-                slots: num(readout.tracker_slots) ?? 0,
-                skips: num(readout.tracker_skips) ?? 0,
-                invalid: num(readout.invalid_cells) ?? 0,
-                over: num(readout.over_cells) ?? 0,
-              })}
-            </p>
-          ) : null}
-        </div>
-      ) : null}
-
-      {readout && modeNow === 'conductance' && (devMode || adaptiveNow) ? (
-        <div className="settings-subsection">
-          <h4>{ds('readoutTitle')}</h4>
-          <div className="field-grid">
-            <div className="vref-check">
-              <OnOffRow checked={adaptiveDraft} disabled={working || !calibrated} onChange={setAdaptiveDraft} title={ds('readoutAdaptive')} />
-            </div>
-            <div className="vref-check">
-              <button
-                className="button"
-                type="button"
-                disabled={working || adaptiveDraft === adaptiveNow}
-                onClick={() => void ask(ds('rangeApply'), { command: 'set_readout', adaptive: adaptiveDraft })}
-              >
-                {running('set_readout') ? t('running') : ds('rangeApply')}
-              </button>
-            </div>
-          </div>
-          <p className="field-note">{ds('readoutAdaptiveHint')}</p>
-          {adaptiveNow ? (
-            <p className="field-note">
-              {ds('readoutStatus', {
-                period: ((num(readout.frame_period_us) ?? 0) / 1000).toFixed(1),
-                max: ((num(readout.frame_period_max_us) ?? 0) / 1000).toFixed(1),
-                floor: num(readout.fps_floor) ?? 45,
-                misses: num(readout.floor_misses) ?? 0,
-                slots: num(readout.tracker_slots) ?? 0,
-                skips: num(readout.tracker_skips) ?? 0,
-                invalid: num(readout.invalid_cells) ?? 0,
-                over: num(readout.over_cells) ?? 0,
-              })}
-            </p>
-          ) : null}
-        </div>
-      ) : null}
-
+      {/* 2. Vref: chosen by the device in auto range, set by hand otherwise. */}
       <div className="settings-subsection">
         <h4>{ds('vrefControlTitle')}</h4>
         {modeNow === 'auto' ? (
           <>
-            <p className="field-note">{ds('vrefSmartStatus', { mv: currentMv ?? '-', ceil: autoCeilingMv ?? '-', steps: autoSteps ?? 0 })}</p>
+            <p className="field-note">{ds('vrefAutoLine', { mv: currentMv ?? '-', ceil: autoCeilingMv ?? '-' })}</p>
             {autoCeilingBy === 'table' && strapCeilingMv !== null && calTableTopMv !== null && strapCeilingMv > calTableTopMv ? (
               <div className="vref-needs-rfb">
                 <Notice>{ds('vrefAutoTableShort', { top: calTableTopMv, strap: strapCeilingMv })}</Notice>
@@ -448,45 +447,7 @@ export function VrefCards({ status, disabled, busy, send }: { status: Record<str
                 </button>
               </div>
             ) : null}
-            {autoPolicy ? (
-              <>
-                <div className="field-grid">
-                  <div className="vref-check">
-                    <OnOffRow checked={hdrDraft} disabled={working} onChange={setHdrDraft} title={ds('autoPolicyHdr')} />
-                  </div>
-                  <div className="vref-check">
-                    <button
-                      className="button"
-                      type="button"
-                      disabled={working || (ruleNow === 'v2' && hdrDraft === hdrNow)}
-                      onClick={() => void ask(ds('rangeApply'), { command: 'set_range', auto_policy: { rule: 'v2', hdr: hdrDraft } })}
-                    >
-                      {ds('rangeApply')}
-                    </button>
-                  </div>
-                </div>
-                <p className="field-note">{ds('autoPolicyHint')}</p>
-                {ruleNow === 'v2' ? (
-                  <p className="field-note">
-                    {ds('autoPolicyStatus', {
-                      clip: num(range.auto_clip_drops) ?? 0,
-                      early: num(range.auto_early_drops) ?? 0,
-                      raise: num(range.auto_raises) ?? 0,
-                      hdr: num(range.hdr_frames) ?? 0,
-                      us: num(range.hdr_last_us) ?? 0,
-                      out: num(range.out_of_range_cells) ?? 0,
-                    })}
-                  </p>
-                ) : null}
-              </>
-            ) : null}
-            {autoCeilingBy === 'strap' && strapState && strapState !== 'clear' ? (
-              <p className={strapState === 'loaded' || strapState === 'unverified' ? 'notice warning' : 'field-note'}>
-                {ds(`vrefStrapStatus_${strapState}`)
-                  .split('{ceil}').join(strapCeilingMv !== null ? String(strapCeilingMv) : '-')
-                  .split('{load}').join(strapLoadNs !== null ? (strapLoadNs / 1000).toFixed(1) : '-')}
-              </p>
-            ) : null}
+            {autoCeilingBy === 'strap' && strapState && strapState !== 'clear' ? strapNotice : null}
           </>
         ) : (
           <>
@@ -523,25 +484,48 @@ export function VrefCards({ status, disabled, busy, send }: { status: Record<str
       </div>
 
       <Disclosure summary={ds('vrefToolsTitle')}>
+        {/* Corrections: every switch is a draft, one Apply sends them. */}
         <div className="settings-subsection">
-          <h4>{ds('vrefAdvancedRangeTitle')}</h4>
-          <div className="field-grid three">
-            <div className="vref-check">
-              <OnOffRow checked={leakDraft} disabled={working} onChange={setLeakDraft} title={ds('rangeLeak')} />
+          <h4>{ds('readingCorrectionTitle')}</h4>
+          <OnOffRow checked={leakDraft} disabled={working} onChange={setLeakDraft} title={ds('rangeLeak')} copy={ds('rangeLeakHint')} />
+          {showHdr ? <OnOffRow checked={hdrDraft} disabled={working} onChange={setHdrDraft} title={ds('autoPolicyHdr')} copy={ds('autoPolicyHint')} /> : null}
+          {showAdaptive ? (
+            <OnOffRow checked={adaptiveDraft} disabled={working || !calibrated} onChange={setAdaptiveDraft} title={ds('readoutAdaptive')} copy={ds('readoutAdaptiveHint')} />
+          ) : null}
+          {seriesNow !== null ? (
+            <div className="field-grid three">
+              <Field label={ds('colSeriesOhm')} hint={ds('colSeriesOhmHint')}>
+                {(id) => (
+                  <div className="input-with-unit">
+                    <NumberInput id={id} min={0} max={SERIES_MAX_OHM} step={1} value={seriesDraft} disabled={working} onChange={(e) => setSeriesDraft(e.target.value)} />
+                    <span>Ω</span>
+                    <button className="button" type="button" disabled={working || seriesValue === SERIES_DEFAULT_OHM} onClick={() => setSeriesDraft(String(SERIES_DEFAULT_OHM))}>
+                      {ds('colSeriesDefault', { ohm: SERIES_DEFAULT_OHM })}
+                    </button>
+                  </div>
+                )}
+              </Field>
             </div>
-            <div className="vref-check">
-              <button className="button" type="button" disabled={working || leakDraft === leakNow} onClick={() => void applyRangeSettings()}>
-                {ds('rangeApply')}
+          ) : null}
+          {seriesInvalid ? <Notice kind="error">{ds('colSeriesInvalid', { max: SERIES_MAX_OHM })}</Notice> : null}
+          <div className="form-footer">
+            {correctionsDirty ? (
+              <button className="button ghost" type="button" onClick={revertCorrections}>
+                {t('revert')}
               </button>
-            </div>
+            ) : null}
+            <button className="button primary" type="button" disabled={working || !correctionsDirty || seriesInvalid} onClick={() => void applyCorrections()}>
+              {running('set_range') || running('set_readout') ? t('running') : ds('rangeApply')}
+            </button>
           </div>
         </div>
+
         <div className="settings-subsection">
           <h4>{ds('rfbTitle')}</h4>
           <p className="field-note">{ds('rfbCopy')}</p>
           <div className="field-grid">
             <Field label={ds('rfbMeasureVref')}>
-              {(id) => <NumberInput id={id} min={100} step={10} value={measureVref} placeholder={String(currentMv ?? SAFE_VREF_MV)} onChange={(e) => setMeasureVref(e.target.value)} />}
+              {(id) => <NumberInput id={id} min={MIN_VREF_MV} step={10} value={measureVref} placeholder={String(currentMv ?? SAFE_VREF_MV)} onChange={(e) => setMeasureVref(e.target.value)} />}
             </Field>
           </div>
           <div className="form-footer">
@@ -554,51 +538,38 @@ export function VrefCards({ status, disabled, busy, send }: { status: Record<str
           </div>
           <RfbBoardMap board={board} ds={ds} />
           {rfbValid || rfbRows ? (
-            <table className="vref-table">
-              <thead>
-                <tr>
-                  <th>{ds('rfbRow')}</th>
-                  <th>{ds('rfbValue')}</th>
-                  <th>{ds('rfbOffset')}</th>
-                  <th>{ds('rfbStatus')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rfbDisplay.map((item) => (
-                  <tr key={item.row}>
-                    <td title={`${ds('rfbRowIndex')} ${item.row}`}>{rfbRowPin(pinsOf(status)?.analog ?? null, item.row)}</td>
-                    <td>{kOhm(item.rfb_ohm)}</td>
-                    <td>{item.offset_mv !== undefined && item.rfb_ohm > 0 ? `${item.offset_mv > 0 ? '+' : ''}${item.offset_mv.toFixed(1)} mV` : '-'}</td>
-                    <td>
-                      {item.status && item.status !== 'unknown' ? ds(`rfbStatus_${item.status}`) : ds('rfbNotMeasured')}
-                      {item.c_extrapolated_from_mv ? <span className="field-note"> · {ds('rfbExtrapolatedFrom', { mv: item.c_extrapolated_from_mv })}</span> : null}
-                    </td>
+            <Disclosure summary={ds('rfbTableShow')}>
+              <table className="vref-table">
+                <thead>
+                  <tr>
+                    <th>{ds('rfbRow')}</th>
+                    <th>{ds('rfbValue')}</th>
+                    <th>{ds('rfbOffset')}</th>
+                    <th>{ds('rfbStatus')}</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {rfbDisplay.map((item) => (
+                    <tr key={item.row}>
+                      <td title={`${ds('rfbRowIndex')} ${item.row}`}>{rfbRowPin(pinsOf(status)?.analog ?? null, item.row)}</td>
+                      <td>{kOhm(item.rfb_ohm)}</td>
+                      <td>{item.offset_mv !== undefined && item.rfb_ohm > 0 ? `${item.offset_mv > 0 ? '+' : ''}${item.offset_mv.toFixed(1)} mV` : '-'}</td>
+                      <td>
+                        {item.status && item.status !== 'unknown' ? ds(`rfbStatus_${item.status}`) : ds('rfbNotMeasured')}
+                        {item.c_extrapolated_from_mv ? <span className="field-note"> · {ds('rfbExtrapolatedFrom', { mv: item.c_extrapolated_from_mv })}</span> : null}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </Disclosure>
           ) : null}
-        </div>
-
-        <div className="settings-subsection">
-          <h4>{ds('vrefCalibrationSwitch')}</h4>
-          <div className="form-footer">
-            <button className="button" type="button" disabled={working || vref.calibration_available === false} onClick={() => void ask(ds('vrefCalibrationSwitch'), { command: 'calibration_switch', on: !calibrationOn })}>
-              {calibrationOn ? ds('calSwitchTurnOff') : ds('calSwitchTurnOn')}
-            </button>
-          </div>
         </div>
 
         <div className="settings-subsection">
           <h4>{ds('vrefLimitMv')}</h4>
           <p className="field-note">{ds('vrefLimitWarn')}</p>
-          {strapState ? (
-            <p className={strapState === 'loaded' || strapState === 'unverified' ? 'notice warning' : 'field-note'}>
-              {ds(`vrefStrapStatus_${strapState}`)
-                .split('{ceil}').join(strapCeilingMv !== null ? String(strapCeilingMv) : '-')
-                .split('{load}').join(strapLoadNs !== null ? (strapLoadNs / 1000).toFixed(1) : '-')}
-            </p>
-          ) : null}
+          {strapNotice}
           <div className="field-grid">
             <Field label={ds('vrefLimitInputLabel')}>{(id) => <NumberInput id={id} min={SAFE_VREF_MV} max={2000} step={10} value={limitDraft} onChange={(e) => setLimitDraft(e.target.value)} />}</Field>
           </div>
@@ -613,55 +584,88 @@ export function VrefCards({ status, disabled, busy, send }: { status: Record<str
           </p>
         </div>
 
-        <div className="settings-subsection">
-          <h4>{ds('sweepTitle')}</h4>
-          <p className="field-note">{ds('sweepCopy')}</p>
-          {!rfbValid ? <Notice>{ds('sweepNeedsRfb')}</Notice> : null}
-          <div className="field-grid three">
-            <Field label={ds('sweepStart')}>{(id) => <NumberInput id={id} min={MIN_VREF_MV} step={10} value={sweepStart} onChange={(e) => setSweepStart(e.target.value)} />}</Field>
-            <Field label={ds('sweepStop')}>{(id) => <NumberInput id={id} min={100} step={10} value={sweepStop} onChange={(e) => setSweepStop(e.target.value)} />}</Field>
-            <Field label={ds('sweepStep')}>{(id) => <NumberInput id={id} min={10} step={10} value={sweepStep} onChange={(e) => setSweepStep(e.target.value)} />}</Field>
-            <Field label={ds('sweepSettle')}>{(id) => <NumberInput id={id} min={20} max={1000} step={10} value={sweepSettle} onChange={(e) => setSweepSettle(e.target.value)} />}</Field>
-            <Field label={ds('sweepSolderedRfb')}>{(id) => <NumberInput id={id} min={0} step={100} value={sweepSolderedRfb} onChange={(e) => setSweepSolderedRfb(e.target.value)} />}</Field>
-          </div>
-          <div className="form-footer">
-            {sweep ? (
-              <button className="button" type="button" onClick={() => download(`vref-sweep-${Date.now()}.csv`, sweepCsv(sweep.steps, sweep.rows, sweep.cols, sweep.calibration))}>
-                {ds('sweepDownload')}
-              </button>
+        <Disclosure summary={ds('vrefDiagnosticsTitle')}>
+          <div className="settings-subsection">
+            <h4>{ds('vrefDiagnosticsStatus')}</h4>
+            <p className="field-note">
+              {ds('rangeSaturatedShort')}: {saturatedRows ?? '-'}
+              {modeNow === 'auto' ? ` · ${ds('vrefSmartStatus', { mv: currentMv ?? '-', ceil: autoCeilingMv ?? '-', steps: autoSteps ?? 0 })}` : ''}
+            </p>
+            {readoutLine && adaptiveNow ? <p className="field-note">{readoutLine}</p> : null}
+            {modeNow === 'auto' && autoPolicy && ruleNow === 'v2' ? (
+              <p className="field-note">
+                {ds('autoPolicyStatus', {
+                  clip: num(range.auto_clip_drops) ?? 0,
+                  early: num(range.auto_early_drops) ?? 0,
+                  raise: num(range.auto_raises) ?? 0,
+                  hdr: num(range.hdr_frames) ?? 0,
+                  us: num(range.hdr_last_us) ?? 0,
+                  out: num(range.out_of_range_cells) ?? 0,
+                })}
+              </p>
             ) : null}
-            <button className="button" type="button" disabled={working} onClick={() => void runSweep()}>
-              {running('vref_sweep') ? ds('sweepRunning') : ds('sweepRun')}
-            </button>
           </div>
-          {sweep ? (
-            <>
-              <table className="vref-table">
-                <thead>
-                  <tr>
-                    <th>Vref</th>
-                    <th>{ds('sweepRfbMean')}</th>
-                    <th>{ds('sweepRsMedian')}</th>
-                    <th>{ds('sweepUsedCells')}</th>
-                    <th>{ds('sweepSaturatedCells')}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {summary.map((item) => (
-                    <tr key={item.vrefMv}>
-                      <td>{item.vrefMv} mV</td>
-                      <td>{kOhm(item.rfbMeanOhm)}</td>
-                      <td>{kOhm(item.rsMedianOhm)}</td>
-                      <td>{item.usedCells}</td>
-                      <td>{item.saturatedCells}</td>
+
+          <div className="settings-subsection">
+            <h4>{ds('vrefCalibrationSwitch')}</h4>
+            <p className="field-note">{calibrationOn ? ds('calSwitchStateOn') : ds('calSwitchStateOff')}</p>
+            <div className="form-footer">
+              <button className="button" type="button" disabled={working || vref.calibration_available === false} onClick={() => void ask(ds('vrefCalibrationSwitch'), { command: 'calibration_switch', on: !calibrationOn })}>
+                {calibrationOn ? ds('calSwitchTurnOff') : ds('calSwitchTurnOn')}
+              </button>
+            </div>
+          </div>
+
+          <div className="settings-subsection">
+            <h4>{ds('sweepTitle')}</h4>
+            <p className="field-note">{ds('sweepCopy')}</p>
+            {!rfbValid ? <Notice>{ds('sweepNeedsRfb')}</Notice> : null}
+            <div className="field-grid three">
+              <Field label={ds('sweepStart')}>{(id) => <NumberInput id={id} min={MIN_VREF_MV} step={10} value={sweepStart} onChange={(e) => setSweepStart(e.target.value)} />}</Field>
+              <Field label={ds('sweepStop')}>{(id) => <NumberInput id={id} min={MIN_VREF_MV} step={10} value={sweepStop} onChange={(e) => setSweepStop(e.target.value)} />}</Field>
+              <Field label={ds('sweepStep')}>{(id) => <NumberInput id={id} min={10} step={10} value={sweepStep} onChange={(e) => setSweepStep(e.target.value)} />}</Field>
+              <Field label={ds('sweepSettle')}>{(id) => <NumberInput id={id} min={20} max={1000} step={10} value={sweepSettle} onChange={(e) => setSweepSettle(e.target.value)} />}</Field>
+              <Field label={ds('sweepSolderedRfb')}>{(id) => <NumberInput id={id} min={0} step={100} value={sweepSolderedRfb} onChange={(e) => setSweepSolderedRfb(e.target.value)} />}</Field>
+            </div>
+            <div className="form-footer">
+              {sweep ? (
+                <button className="button" type="button" onClick={() => download(`vref-sweep-${Date.now()}.csv`, sweepCsv(sweep.steps, sweep.rows, sweep.cols, sweep.calibration))}>
+                  {ds('sweepDownload')}
+                </button>
+              ) : null}
+              <button className="button" type="button" disabled={working} onClick={() => void runSweep()}>
+                {running('vref_sweep') ? ds('sweepRunning') : ds('sweepRun')}
+              </button>
+            </div>
+            {sweep ? (
+              <>
+                <table className="vref-table">
+                  <thead>
+                    <tr>
+                      <th>Vref</th>
+                      <th>{ds('sweepRfbMean')}</th>
+                      <th>{ds('sweepRsMedian')}</th>
+                      <th>{ds('sweepUsedCells')}</th>
+                      <th>{ds('sweepSaturatedCells')}</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-              <p className="field-note">{spread !== null ? `${ds('sweepSpread')}: ${(spread * 100).toFixed(1)}%` : ds(rsProblem === 'no_rfb' ? 'sweepNoRs' : 'sweepFewSteps')}</p>
-            </>
-          ) : null}
-        </div>
+                  </thead>
+                  <tbody>
+                    {summary.map((item) => (
+                      <tr key={item.vrefMv}>
+                        <td>{item.vrefMv} mV</td>
+                        <td>{kOhm(item.rfbMeanOhm)}</td>
+                        <td>{kOhm(item.rsMedianOhm)}</td>
+                        <td>{item.usedCells}</td>
+                        <td>{item.saturatedCells}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <p className="field-note">{spread !== null ? `${ds('sweepSpread')}: ${(spread * 100).toFixed(1)}%` : ds(rsProblem === 'no_rfb' ? 'sweepNoRs' : 'sweepFewSteps')}</p>
+              </>
+            ) : null}
+          </div>
+        </Disclosure>
       </Disclosure>
     </Card>
   );

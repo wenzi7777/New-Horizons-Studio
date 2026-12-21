@@ -493,7 +493,15 @@ function PowerSection({ device, status, view, disabled, busy, send, ask }: Secti
   }
   return (
     <>
-      <Card title={t('infoBattery')}>
+      <Card
+        title={t('infoBattery')}
+        copy={t('resyncGaugeCopy')}
+        actions={
+          <button className="button" type="button" disabled={disabled || battery.syncState === 'syncing'} onClick={() => void send(t('resyncGauge'), buildBatteryGaugeResyncCommand())}>
+            {busy === 'resync_battery_gauge' || battery.syncState === 'syncing' ? t('batterySyncing') : t('resyncGauge')}
+          </button>
+        }
+      >
         <PowerFlowView device={device} status={status} />
         <Facts
           items={[
@@ -570,9 +578,6 @@ function PowerSection({ device, status, view, disabled, busy, send, ask }: Secti
         </div>
         {packError ? <span className="field-error" role="alert">{t('invalidBatteryProfile')}</span> : null}
         <div className="form-footer">
-          <button className="button" type="button" disabled={disabled} onClick={() => void send(t('resyncGauge'), buildBatteryGaugeResyncCommand())}>
-            {busy === 'resync_battery_gauge' ? t('running') : t('resyncGauge')}
-          </button>
           <button
             className="button primary"
             type="button"

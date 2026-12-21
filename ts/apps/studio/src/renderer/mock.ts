@@ -606,6 +606,7 @@ export class MockStudioApi implements StudioApi {
       case 'mag_calibration':
       case 'mag_calibration_clear':
       case 'dev_mode':
+      case 'battery_resync':
         return this.sendCommand(uid, quickCommandPayload(command));
     }
   }

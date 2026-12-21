@@ -284,7 +284,9 @@ export type QuickCommand =
   | { kind: 'mag_calibration'; calibration: MagCalibration; nowMs: number }
   | { kind: 'mag_calibration_clear' }
   /** Developer mode: the device's debug port for the nhos CLI (persisted on the device). */
-  | { kind: 'dev_mode'; enabled: boolean };
+  | { kind: 'dev_mode'; enabled: boolean }
+  /** Measure the battery level again (after a battery swap it may lag); charging pauses briefly. */
+  | { kind: 'battery_resync' };
 
 /** The engine's full record of one device and its last status (plain JSON), for settings pages. */
 export interface DeviceDetail {

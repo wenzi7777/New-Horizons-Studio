@@ -207,6 +207,8 @@
 .vref-status .metric.vref-zone-risk { border-color: var(--danger); }
 .vref-needs-rfb { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .vref-needs-rfb > :first-child { flex: 1; }
+.input-with-unit { display: flex; align-items: center; gap: 8px; }
+.input-with-unit input { width: 90px; }
 .vref-slider { display: grid; grid-template-columns: minmax(0, 1fr) 110px auto; align-items: center; gap: 10px; }
 .vref-zone-bar { display: flex; height: 6px; border-radius: 3px; overflow: hidden; margin-right: calc(110px + 10px + 2.5em); }
 .vref-zone-bar span { flex-basis: 0; }

@@ -53,6 +53,8 @@ export function quickCommandPayload(command: QuickCommand): Record<string, unkno
       return { command: 'set_mag_calibration', clear: true };
     case 'dev_mode':
       return { command: 'set_dev_mode', enabled: command.enabled };
+    case 'battery_resync':
+      return { command: 'resync_battery_gauge' };
   }
 }
 
