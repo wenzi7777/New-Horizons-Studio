@@ -594,6 +594,8 @@ export class MockStudioApi implements StudioApi {
           ...(command.mode !== undefined ? { mode: command.mode } : {}),
           ...(command.leakCompensation !== undefined ? { leak_comp: command.leakCompensation } : {}),
         });
+      case 'readout':
+        return this.sendCommand(uid, { command: 'set_readout', adaptive: command.adaptive });
       case 'vref_reset':
         return this.sendCommand(uid, { command: 'set_vref', mv: 330 });
       case 'rfb_measure':

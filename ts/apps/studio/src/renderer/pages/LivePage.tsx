@@ -432,8 +432,8 @@ function LivePanel({
   };
   // The app's strings by key, for the shared wording helpers.
   const text = (key: string) => lt(key as Parameters<typeof lt>[0]);
-  // How the values are read (ADC mV / conductance, manual or smart Vref):
-  // the frame's own range wins, so smart Vref's Vref is live.
+  // How the values are read (ADC mV / conductance, manual or auto range):
+  // the frame's own range wins, so auto range's Vref is live.
   const reading = liveReadingMode(frame, device.vref);
   const readingText = readingModeText(reading, text);
   useEffect(() => {
@@ -575,8 +575,9 @@ function LivePanel({
           <Surface3D values={surface?.values ?? null} rows={surface?.rows ?? rows} cols={surface?.cols ?? cols} range={range} label={label} onUnavailable={onUnavailable3d} />
         </Suspense>
       ) : (
-        <Heatmap values={values} rows={rows} cols={cols} range={range} label={label} maxHeight={520} profile={shownProfile} pinLabels={pinLabels} showValues indices={usesProfile ? null : (grid?.indices ?? null)} />
+        <Heatmap values={values} rows={rows} cols={cols} range={range} label={label} maxHeight={520} profile={shownProfile} pinLabels={pinLabels} showValues indices={usesProfile ? null : (grid?.indices ?? null)} status={frame?.cellStatus ?? null} />
       )}
+      {frame?.cellStatus ? <p className="field-note">{lt('cellStatusLegend')}</p> : null}
       {!device.online ? <p className="muted">{t('deviceOffline')}</p> : device.matrix && !frame ? <p className="muted">{lt('noData')}</p> : null}
     </article>
   );

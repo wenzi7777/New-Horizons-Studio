@@ -33,6 +33,8 @@ export function quickCommandPayload(command: QuickCommand): Record<string, unkno
       if (command.leakCompensation !== undefined) payload.leak_comp = command.leakCompensation;
       return payload;
     }
+    case 'readout':
+      return { command: 'set_readout', adaptive: command.adaptive };
     case 'vref_reset':
       return { command: 'set_vref', mv: VREF_SAFE_MV };
     case 'rfb_measure':

@@ -117,7 +117,7 @@ export interface MagnetometerView {
 
 /** Where a Vref sits against the GPIO45 boot strap (see vrefZone in views.ts). */
 export type VrefZone = 'auto' | 'safe' | 'raised' | 'near' | 'risk' | 'unknown';
-/** raw = ADC mV; conductance = µS from the measured Rfb; auto = conductance with smart Vref (firmware v2.2+). */
+/** raw = ADC mV; conductance = µS from the measured Rfb; auto = conductance with auto range (firmware v2.2+). */
 export type RangeMode = 'raw' | 'conductance' | 'auto';
 
 export interface VrefView {
@@ -127,7 +127,7 @@ export interface VrefView {
   mode: RangeMode;
   /** 'uS' in conductance / auto; the mV calibration is then not applied. */
   outputUnit: 'mV' | 'uS';
-  /** Smart Vref's own ceiling (min of the limit and 750 mV). */
+  /** Auto range's own ceiling (min of the limit and 750 mV). */
   autoCeilingMv: number | null;
   autoSteps: number | null;
   leakCompensation: boolean;
@@ -135,7 +135,7 @@ export interface VrefView {
   rfbMeasuredRows: number;
   /** Rows with rfb_measure's per-Vref calibration table (null: firmware before it). */
   calTableRows: number | null;
-  /** The range modes (conductance, smart Vref) are available: a calibration
+  /** The range modes (conductance, auto range) are available: a calibration
    *  table, or on firmware before it a measured Rfb. */
   calibrated: boolean;
   rfbRows: number;
@@ -146,6 +146,8 @@ export interface VrefView {
   rfbBoard: RfbBoardState[];
   saturatedRows: number | null;
   calibrationOn: boolean;
+  /** The adaptive readout (firmware v2.12, set_readout) is on; null = the firmware has none. */
+  adaptive: boolean | null;
 }
 
 export interface NearbyDeviceView {
@@ -187,6 +189,12 @@ export interface LiveFrame {
   mag?: number[];
   /** TIA-CTL v2.0.F: how this frame was read (the range TLV, Vref included); absent on other boards. */
   range?: { unit: 'mV' | 'uS'; auto: boolean; vref_mv: number; saturated_rows: number };
+  /**
+   * Adaptive readout (firmware v2.12): each value's status, by stream index --
+   * 0 ok, 1 under, 2 over (a lower bound), 3 invalid (no measurement). Absent:
+   * every cell ok.
+   */
+  cellStatus?: number[];
 }
 
 export interface RecordingSummary {
@@ -263,6 +271,7 @@ export type QuickCommand =
   | { kind: 'tare_clear' }
   /** v2.0.F: switch the range mode, keeping the reference Rfb and leak setting unless given. */
   | { kind: 'range_mode'; mode?: RangeMode; leakCompensation?: boolean }
+  | { kind: 'readout'; adaptive: boolean }
   /** v2.0.F: Vref back to its safe 330 mV. */
   | { kind: 'vref_reset' }
   /** v2.0.F: measure each row's Rfb (about 1.5 s). */

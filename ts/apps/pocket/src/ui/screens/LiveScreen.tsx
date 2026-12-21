@@ -228,8 +228,10 @@ const LiveMap = memo(function LiveMap({
           pinLabels={pinLabels}
           indices={grid?.indices ?? null}
           profile={shownProfile}
+          status={frame?.cellStatus ?? null}
         />
       )}
+      {frame?.cellStatus ? <Caption style={{ textAlign: 'center' }}>{t('liveCellStatusLegend')}</Caption> : null}
       {!frame ? <Caption style={{ textAlign: 'center' }}>{t('liveWaiting')}</Caption> : null}
     </>
   );
@@ -254,8 +256,8 @@ const LiveStats = memo(function LiveStats({
   const { t } = useI18n();
   const theme = useTheme();
   const frame = useFeedFrame(feed, STATS_HZ);
-  // How the values are read (ADC mV / conductance, manual or smart Vref): the
-  // frame's own range wins, so smart Vref's Vref is live.
+  // How the values are read (ADC mV / conductance, manual or auto range): the
+  // frame's own range wins, so auto range's Vref is live.
   const reading = readingModeText(liveReadingMode(frame, vref), (key) => t(liveKey(key)));
   const rows = transform.transpose ? streamCols : streamRows;
   const cols = transform.transpose ? streamRows : streamCols;

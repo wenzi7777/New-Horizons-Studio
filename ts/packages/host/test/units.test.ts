@@ -11,6 +11,7 @@ import { recordingDirectory } from '../src/recordings';
 import { LatestThrottle, type TimerPort } from '../src/throttle';
 import { wiredOptInMigration } from '../src/wired';
 import {
+  cellStatusField,
   configPatchFromSettings,
   deviceView,
   pinsOf,
@@ -107,6 +108,7 @@ describe('views', () => {
       rfbBoard: expect.any(Array),
       saturatedRows: 1,
       calibrationOn: false,
+      adaptive: null,
     });
     // No layout in the status: rows are GPIO 1, 2, ... so Rfb1 is the empty one.
     expect(vrefOf(status)?.rfbBoard.slice(0, 5).map((item) => item.state)).toEqual(['soldered', 'empty', 'soldered', 'soldered', 'unknown']);
@@ -239,6 +241,7 @@ describe('quick commands', () => {
       leak_comp: false,
     });
     expect(quickCommandPayload({ kind: 'range_mode', leakCompensation: true })).toEqual({ command: 'set_range', leak_comp: true });
+    expect(quickCommandPayload({ kind: 'readout', adaptive: true })).toEqual({ command: 'set_readout', adaptive: true });
     expect(quickCommandPayload({ kind: 'vref_reset' })).toEqual({ command: 'set_vref', mv: 330 });
     expect(quickCommandPayload({ kind: 'rfb_measure' })).toEqual({ command: 'rfb_measure' });
     expect(quickCommandPayload({ kind: 'enter_maintenance' })).toEqual({ command: 'enter_maintenance', reason: 'manual' });
@@ -397,5 +400,14 @@ describe('commandTimeoutMs (v2.0.F long commands)', () => {
     expect(commandTimeoutMs({ command: 'vref_sweep', start_mv: 100, stop_mv: 800, step_mv: 100, settle_ms: 150 })).toBe(8 * 600 + 5_000);
     expect(commandTimeoutMs({ command: 'vref_sweep', start_mv: 100, stop_mv: 5000, step_mv: 10 })).toBe(120_000);
     expect(commandTimeoutMs({ command: 'vref_sweep', start_mv: 'x' })).toBe(60_000);
+  });
+});
+
+describe('cellStatusField', () => {
+  it('passes the adaptive readout codes through, and marks a whole invalid frame', () => {
+    expect(cellStatusField({ cell_status: { frame_invalid: false, codes: [0, 1, 2, 3] } }, 4)).toEqual({ cellStatus: [0, 1, 2, 3] });
+    expect(cellStatusField({ cell_status: { frame_invalid: true, codes: [0, 0] } }, 2)).toEqual({ cellStatus: [3, 3] });
+    expect(cellStatusField({ cell_status: { codes: [0, 1] } }, 3)).toEqual({}); // wrong length
+    expect(cellStatusField({}, 3)).toEqual({}); // no TLV: every cell ok
   });
 });

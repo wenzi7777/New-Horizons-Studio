@@ -219,6 +219,7 @@ export function vrefOf(status: Record<string, unknown>): VrefView | null {
     rfbBoard: rfbBoard(pinsOf(status)?.analog ?? null, table, rfbStatus),
     saturatedRows: int(range.saturated_rows),
     calibrationOn: vref.calibration_on === true,
+    adaptive: typeof range.readout === 'object' && range.readout !== null ? (range.readout as Record<string, unknown>).adaptive === true : null,
   };
 }
 
@@ -320,8 +321,23 @@ export function liveFrame(uid: string, data: Record<string, unknown>, shape: { r
     ...imuField('acc', data),
     ...imuField('mag', data),
     ...rangeField(data),
+    ...cellStatusField(data, values.length),
   };
 }
+
+/** The adaptive readout's cell_status (packet parser), as { cellStatus } or {} when every cell is ok. */
+export function cellStatusField(data: Record<string, unknown>, count: number): { cellStatus?: number[] } {
+  const block = dict(data.cell_status);
+  if (block.frame_invalid === true) return { cellStatus: new Array<number>(count).fill(CELL_INVALID) };
+  const codes = Array.isArray(block.codes) ? block.codes : null;
+  if (!codes || codes.length !== count) return {};
+  return { cellStatus: codes.map((code) => (Number.isInteger(code) ? (code as number) & 3 : 0)) };
+}
+
+/** cell_status codes (spec/PROTOCOL.md 3.1). */
+export const CELL_UNDER = 1;
+export const CELL_OVER = 2;
+export const CELL_INVALID = 3;
 
 /** The frame's range TLV (packet parser `range`), as { range } or {}. */
 function rangeField(data: Record<string, unknown>): { range?: NonNullable<LiveFrame['range']> } {
@@ -332,7 +348,7 @@ function rangeField(data: Record<string, unknown>): { range?: NonNullable<LiveFr
 
 /**
  * The live card's reading mode: the frame's own range when it carries one
- * (smart Vref's Vref follows it live), else the device's status (VrefView).
+ * (auto range's Vref follows it live), else the device's status (VrefView).
  */
 export function liveReadingMode(frame: Pick<LiveFrame, 'range'> | null | undefined, vref: Pick<VrefView, 'mv' | 'mode'> | null | undefined): ReadingModeView {
   return readingModeOf(frame?.range, vref ? { vref: { supported: true, ok: vref.mv !== null, mv: vref.mv }, range: { mode: vref.mode } } : {});

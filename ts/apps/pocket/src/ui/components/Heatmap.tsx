@@ -24,6 +24,18 @@ import { useI18n } from '../i18n';
 import { CELL_INK, colorForValue, quantizedColor, type PressureRange } from '../pressureColor';
 import { useTheme } from '../theme';
 
+// The adaptive readout's cell status (LiveFrame.cellStatus, by stream index):
+// invalid = grey with "—" (no measurement), over = red outline and "≥" (a lower bound).
+const CELL_OVER = 2;
+const CELL_INVALID = 3;
+const INVALID_FILL = '#3a3f46';
+const OVER_STROKE = '#ff5a4f';
+
+function statusText(value: number, code: number): string {
+  if (code === CELL_INVALID) return '—';
+  return code === CELL_OVER ? `≥${cellValueText(value)}` : cellValueText(value);
+}
+
 export const Heatmap = memo(function Heatmap({
   values,
   rows,
@@ -33,6 +45,7 @@ export const Heatmap = memo(function Heatmap({
   pinLabels,
   indices,
   profile,
+  status,
 }: {
   values: readonly number[] | null;
   rows: number;
@@ -46,11 +59,13 @@ export const Heatmap = memo(function Heatmap({
   indices?: readonly number[] | null;
   /** A sensor-layout profile: its sensors over its background instead of the grid; values are then in stream order. */
   profile?: (Pick<Profile, 'sensors' | 'background'> & { display?: { dotSize?: number } }) | null;
+  /** Each value's adaptive-readout status by stream index (LiveFrame.cellStatus); absent = all ok. */
+  status?: readonly number[] | null;
 }) {
   if (profile && profilePoints(profile, null, values?.length ?? Infinity).length > 0) {
-    return <ProfileDots values={values} range={range} maxHeight={maxHeight} profile={profile} />;
+    return <ProfileDots values={values} range={range} maxHeight={maxHeight} profile={profile} status={status} />;
   }
-  return <GridHeatmap values={values} rows={rows} cols={cols} range={range} maxHeight={maxHeight} pinLabels={pinLabels} indices={indices} />;
+  return <GridHeatmap values={values} rows={rows} cols={cols} range={range} maxHeight={maxHeight} pinLabels={pinLabels} indices={indices} status={status} />;
 });
 
 /**
@@ -107,6 +122,7 @@ const GridHeatmap = memo(function GridHeatmap({
   maxHeight,
   pinLabels,
   indices,
+  status,
 }: {
   values: readonly number[] | null;
   rows: number;
@@ -115,6 +131,7 @@ const GridHeatmap = memo(function GridHeatmap({
   maxHeight?: number;
   pinLabels?: { rows: readonly string[]; cols: readonly string[] } | null;
   indices?: readonly number[] | null;
+  status?: readonly number[] | null;
 }) {
   const theme = useTheme();
   const { t } = useI18n();
@@ -129,6 +146,7 @@ const GridHeatmap = memo(function GridHeatmap({
       for (let c = 0; c < cols; c++) {
         const i = r * cols + c;
         const value = values?.[i];
+        const code = value !== undefined ? (status?.[indices?.[i] ?? i] ?? 0) : 0;
         const { x, y } = cellOrigin(layout, r, c);
         cells.push(
           <HeatCell
@@ -138,11 +156,11 @@ const GridHeatmap = memo(function GridHeatmap({
             w={layout.cellW}
             h={layout.cellH}
             radius={layout.radius}
-            fill={value === undefined ? theme.colors.panelSoft : quantizedColor(value, range)}
-            stroke={i === sel ? theme.colors.accent : null}
+            fill={value === undefined ? theme.colors.panelSoft : code === CELL_INVALID ? INVALID_FILL : quantizedColor(value, range)}
+            stroke={i === sel ? theme.colors.accent : code === CELL_OVER ? OVER_STROKE : null}
             label={layout.showLabels ? streamSensorLabel(indices?.[i] ?? i) : null}
             labelFont={layout.labelFont}
-            text={layout.showText && value !== undefined ? cellValueText(value) : null}
+            text={layout.showText && value !== undefined ? statusText(value, code) : null}
             valueFont={layout.valueFont}
           />,
         );
@@ -151,6 +169,7 @@ const GridHeatmap = memo(function GridHeatmap({
   }
 
   const selValue = sel !== null ? values?.[sel] : undefined;
+  const selCode = sel !== null ? (status?.[indices?.[sel] ?? sel] ?? 0) : 0;
   return (
     <View style={{ width: '100%', alignItems: 'center', gap: 8 }}>
       <View onLayout={(e) => setWidth(Math.floor(e.nativeEvent.layout.width))} style={{ width: '100%', alignItems: 'center' }}>
@@ -184,13 +203,13 @@ const GridHeatmap = memo(function GridHeatmap({
                 label: streamSensorLabel(indices?.[sel] ?? sel),
                 row: pinLabels.rows[Math.floor(sel / cols)] ?? '-',
                 col: pinLabels.cols[sel % cols] ?? '-',
-                value: selValue === undefined ? '-' : cellValueText(selValue),
+                value: selValue === undefined ? '-' : statusText(selValue, selCode),
               })
             : t('heatmapReadout', {
                 label: streamSensorLabel(indices?.[sel] ?? sel),
                 row: Math.floor(sel / cols) + 1,
                 col: (sel % cols) + 1,
-                value: selValue === undefined ? '-' : cellValueText(selValue),
+                value: selValue === undefined ? '-' : statusText(selValue, selCode),
               })
           : t('heatmapTapHint')}
       </Text>
@@ -204,11 +223,13 @@ function ProfileDots({
   range,
   maxHeight,
   profile,
+  status,
 }: {
   values: readonly number[] | null;
   range: PressureRange;
   maxHeight?: number;
   profile: Pick<Profile, 'sensors' | 'background'> & { display?: { dotSize?: number } };
+  status?: readonly number[] | null;
 }) {
   const theme = useTheme();
   const { t } = useI18n();
@@ -249,16 +270,18 @@ function ProfileDots({
               ) : null}
               {points.map((p) => {
                 const c = at(p);
+                const code = values ? (status?.[p.index] ?? 0) : 0;
+                const ring = p.index === selected ? theme.colors.accent : code === CELL_OVER ? OVER_STROKE : undefined;
                 return (
                   <Circle
                     key={p.index}
                     cx={c.x}
                     cy={c.y}
                     r={dot}
-                    fill={quantizedColor(values ? p.value : range.min, range)}
+                    fill={code === CELL_INVALID ? INVALID_FILL : quantizedColor(values ? p.value : range.min, range)}
                     opacity={values ? 0.92 : 0.35}
-                    stroke={p.index === selected ? theme.colors.accent : undefined}
-                    strokeWidth={p.index === selected ? 2 : 0}
+                    stroke={ring}
+                    strokeWidth={ring ? 2 : 0}
                   />
                 );
               })}
@@ -269,7 +292,7 @@ function ProfileDots({
         )}
       </View>
       <Text accessibilityLiveRegion="polite" style={{ color: sel ? theme.colors.text : theme.colors.textMuted, fontSize: 13, fontVariant: ['tabular-nums'] }}>
-        {sel ? `${sel.label} · ${values ? cellValueText(sel.value) : '-'}` : t('heatmapTapHint')}
+        {sel ? `${sel.label} · ${values ? statusText(sel.value, status?.[sel.index] ?? 0) : '-'}` : t('heatmapTapHint')}
       </Text>
     </View>
   );

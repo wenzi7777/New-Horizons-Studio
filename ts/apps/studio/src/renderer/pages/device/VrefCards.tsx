@@ -30,7 +30,7 @@ const VREF_MAX_MV = 2000;
 const ANSWER_FRESH_MS = 10_000;
 
 // raw = ADC mV (every board's way); conductance = µS from the measured Rfb;
-// auto = conductance with smart Vref. "virtual" (before firmware v2.2) is gone.
+// auto = conductance with auto range. "virtual" (before firmware v2.2) is gone.
 type RangeMode = 'raw' | 'conductance' | 'auto';
 const RANGE_MODES: RangeMode[] = ['raw', 'conductance', 'auto'];
 type VrefZone = 'auto' | 'safe' | 'raised' | 'near' | 'risk' | 'unknown';
@@ -122,6 +122,10 @@ export function VrefCards({ status, disabled, busy, send }: { status: Record<str
   const autoPolicy = range.auto_policy && typeof range.auto_policy === 'object' ? (range.auto_policy as Record<string, unknown>) : null;
   const ruleNow: 'v2' | 'legacy' = autoPolicy?.rule === 'legacy' ? 'legacy' : 'v2';
   const hdrNow = autoPolicy?.hdr !== false;
+  // v2.12: the adaptive readout (set_readout). Firmware without it has no
+  // range.readout, and then the switch is not offered.
+  const readout = range.readout && typeof range.readout === 'object' ? (range.readout as Record<string, unknown>) : null;
+  const adaptiveNow = readout?.adaptive === true;
   const knownRows = num(range.rfb_known_rows) ?? 0;
   const saturatedRows = num(range.saturated_rows);
 
@@ -134,11 +138,13 @@ export function VrefCards({ status, disabled, busy, send }: { status: Record<str
   const [usbPowerWarning, setUsbPowerWarning] = useState(false);
   // A table that came back from this very measurement counts even if `range` did not.
   const rfbValid = knownRows > 0 || (rfbRows?.some((row) => row.rfb_ohm > 0) ?? false);
-  // What conductance and smart Vref need: the calibration table (rfb_measure).
+  // What conductance and auto range need: the calibration table (rfb_measure).
   // Firmware before it reports no cal_table_rows; there Rfb is enough.
   const calTableRows = num(range.cal_table_rows);
   const calibrated = calTableRows !== null ? calTableRows > 0 : rfbValid;
   const [leakDraft, setLeakDraft] = useState(leakNow);
+  const [adaptiveDraft, setAdaptiveDraft] = useState(adaptiveNow);
+  useEffect(() => { setAdaptiveDraft(adaptiveNow); }, [adaptiveNow]);
   const [hdrDraft, setHdrDraft] = useState(hdrNow);
   useEffect(() => { setHdrDraft(hdrNow); }, [hdrNow]);
   // The reading mode is chosen from a menu and sent with Apply.
@@ -368,6 +374,42 @@ export function VrefCards({ status, disabled, busy, send }: { status: Record<str
         {modeNow !== 'raw' ? <Notice>{ds('rangeConductanceCalibrationHint')}</Notice> : null}
         {modeNow !== 'raw' && rfbValid && unmeasuredRows > 0 ? <p className="field-note">{ds('rfbUnmeasuredRowsHint', { n: unmeasuredRows })}</p> : null}
       </div>
+
+      {readout && modeNow !== 'raw' ? (
+        <div className="settings-subsection">
+          <h4>{ds('readoutTitle')}</h4>
+          <div className="field-grid">
+            <div className="vref-check">
+              <OnOffRow checked={adaptiveDraft} disabled={working || !calibrated} onChange={setAdaptiveDraft} title={ds('readoutAdaptive')} />
+            </div>
+            <div className="vref-check">
+              <button
+                className="button"
+                type="button"
+                disabled={working || adaptiveDraft === adaptiveNow}
+                onClick={() => void ask(ds('rangeApply'), { command: 'set_readout', adaptive: adaptiveDraft })}
+              >
+                {running('set_readout') ? t('running') : ds('rangeApply')}
+              </button>
+            </div>
+          </div>
+          <p className="field-note">{ds('readoutAdaptiveHint')}</p>
+          {adaptiveNow ? (
+            <p className="field-note">
+              {ds('readoutStatus', {
+                period: ((num(readout.frame_period_us) ?? 0) / 1000).toFixed(1),
+                max: ((num(readout.frame_period_max_us) ?? 0) / 1000).toFixed(1),
+                floor: num(readout.fps_floor) ?? 45,
+                misses: num(readout.floor_misses) ?? 0,
+                slots: num(readout.tracker_slots) ?? 0,
+                skips: num(readout.tracker_skips) ?? 0,
+                invalid: num(readout.invalid_cells) ?? 0,
+                over: num(readout.over_cells) ?? 0,
+              })}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
 
       <div className="settings-subsection">
         <h4>{ds('vrefControlTitle')}</h4>

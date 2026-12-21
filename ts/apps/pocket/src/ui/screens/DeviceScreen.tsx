@@ -28,6 +28,7 @@ import { RfbBoardMap } from '../components/RfbBoardMap';
 import {
   ActionRow,
   Badge,
+  SwitchRow,
   Body,
   Button,
   Caption,
@@ -152,12 +153,18 @@ export function DeviceScreen({ uid }: { uid: string }) {
   const [nickname, setNickname] = useState(device?.nickname ?? '');
   const [nicknameDirty, setNicknameDirty] = useState(false);
   const [scanRate, setScanRate] = useState<60 | 90>(() => ((store.devices().find((d) => d.uid === uid)?.fps ?? 0) > 75 ? 90 : 60));
-  // The reading mode (ADC mV / conductance / conductance + smart Vref), sent with Apply.
+  // The reading mode (ADC mV / conductance / conductance + auto range), sent with Apply.
   const vrefMode = device?.vref?.mode ?? 'raw';
   const [modeDraft, setModeDraft] = useState<RangeMode>(vrefMode);
   useEffect(() => {
     setModeDraft(vrefMode);
   }, [vrefMode]);
+  // The adaptive readout (firmware v2.12; null = not offered), sent with Apply.
+  const adaptiveNow = device?.vref?.adaptive ?? null;
+  const [adaptiveDraft, setAdaptiveDraft] = useState(adaptiveNow === true);
+  useEffect(() => {
+    setAdaptiveDraft(adaptiveNow === true);
+  }, [adaptiveNow]);
 
   useEffect(() => {
     if (!nicknameDirty) setNickname(device?.nickname ?? '');
@@ -473,6 +480,27 @@ export function DeviceScreen({ uid }: { uid: string }) {
                 onPress={() => void run('range_mode', { kind: 'range_mode', mode: modeDraft })}
               />
             </View>
+            {adaptiveNow !== null && device.vref.mode !== 'raw' ? (
+              <>
+                <Divider inset={0} />
+                <SwitchRow
+                  title={t('readoutAdaptive')}
+                  subtitle={t('readoutAdaptiveHint')}
+                  value={adaptiveDraft}
+                  disabled={offline || busy === 'readout' || !device.vref.calibrated}
+                  onValueChange={setAdaptiveDraft}
+                />
+                <View style={{ paddingHorizontal: 16, paddingBottom: 12 }}>
+                  <Button
+                    label={t('onOffApply')}
+                    variant="primary"
+                    busy={busy === 'readout'}
+                    disabled={offline || adaptiveDraft === adaptiveNow}
+                    onPress={() => void run('readout', { kind: 'readout', adaptive: adaptiveDraft })}
+                  />
+                </View>
+              </>
+            ) : null}
 
             <Divider inset={48} />
             <ActionRow
