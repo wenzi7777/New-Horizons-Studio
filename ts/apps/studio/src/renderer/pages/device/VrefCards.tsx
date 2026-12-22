@@ -148,6 +148,8 @@ export function VrefCards({ status, disabled, busy, send }: { status: Record<str
   // Firmware before it reports no cal_table_rows; there Rfb is enough.
   const calTableRows = num(range.cal_table_rows);
   const calibrated = calTableRows !== null ? calTableRows > 0 : rfbValid;
+  // v2.12.0-beta.9: a calibration older firmware made, without the low-end correction.
+  const calOutdated = calibrated && range.calibration_outdated === true;
   const [leakDraft, setLeakDraft] = useState(leakNow);
   const [adaptiveDraft, setAdaptiveDraft] = useState(adaptiveNow);
   useEffect(() => { setAdaptiveDraft(adaptiveNow); }, [adaptiveNow]);
@@ -422,9 +424,9 @@ export function VrefCards({ status, disabled, busy, send }: { status: Record<str
           </p>
           {modeDraft !== 'raw' ? <p className="field-note">{ds('rangeConductanceCalibrationHint')}</p> : null}
         </Disclosure>
-        {!calibrated ? (
+        {!calibrated || calOutdated ? (
           <div className="vref-needs-rfb">
-            <Notice>{ds('rangeNeedsRfb')}</Notice>
+            <Notice>{ds(calibrated ? 'rangeCalOutdated' : 'rangeNeedsRfb')}</Notice>
             <button className="button" type="button" disabled={working} onClick={() => void measureRfb()}>
               {running('rfb_measure') ? t('running') : ds('rfbMeasure')}
             </button>

@@ -213,6 +213,7 @@ export function vrefOf(status: Record<string, unknown>): VrefView | null {
     rfbMeasuredRows,
     calTableRows,
     calibrated: calTableRows !== null ? calTableRows > 0 : rfbMeasuredRows > 0,
+    calibrationOutdated: range.calibration_outdated === true,
     rfbRows: table.length,
     rfbMedianOhm: measured[Math.floor(measured.length / 2)] ?? null,
     rfbStatus,

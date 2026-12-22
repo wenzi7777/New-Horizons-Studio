@@ -138,6 +138,8 @@ export interface VrefView {
   /** The range modes (conductance, auto range) are available: a calibration
    *  table, or on firmware before it a measured Rfb. */
   calibrated: boolean;
+  /** Calibrated by older firmware, without the low-end correction: calibrate again. */
+  calibrationOutdated: boolean;
   rfbRows: number;
   rfbMedianOhm: number | null;
   /** rfb_measure's finding per row ('ok', 'no_feedback', ...; 'unknown' = never measured). */

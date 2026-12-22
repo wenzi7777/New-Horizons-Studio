@@ -85,12 +85,12 @@ export const DISCOVERY_PORT = 22346;
 export const COMMAND_RESULT_TIMEOUT_MS = 20_000;
 /**
  * How long to wait for a command's reply. Most answer at once; the v2.0.F Rfb measurement
- * (seven passes, ~1.5 s) and Vref sweep (the device is busy for settle + capture at every
+ * (about 60 passes, ~40 s since firmware v2.12.0-beta.9) and Vref sweep (the device is busy for settle + capture at every
  * step, up to 120 s) legitimately take longer. Same rule as the Desktop backend's.
  */
 export function commandTimeoutMs(payload: Record<string, unknown>): number {
   const command = str(payload.command);
-  if (command === 'rfb_measure') return 30_000;
+  if (command === 'rfb_measure') return 90_000;
   // The device tries the network (up to 8 s) before it answers.
   if (command === 'set_wifi') return 15_000;
   if (command === 'vref_sweep') {

@@ -467,6 +467,7 @@ export function DeviceScreen({ uid }: { uid: string }) {
               />
               <Caption>{t(`rangeSummary_${modeDraft}`)}</Caption>
               {!device.vref.calibrated ? <Caption>{t('rangeNeedsRfb')}</Caption> : null}
+              {device.vref.calibrated && device.vref.calibrationOutdated ? <Caption>{t('rangeCalOutdated')}</Caption> : null}
               <Button
                 label={t('onOffApply')}
                 variant="primary"
