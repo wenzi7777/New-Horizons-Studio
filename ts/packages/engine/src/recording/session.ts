@@ -97,7 +97,7 @@ export class LagTracker {
   }
 }
 
-export type StopReason = 'user' | 'user_drain_timeout' | 'server_stopped' | `write_error: ${string}` | (string & {});
+export type StopReason = 'user' | 'user_drain_timeout' | 'server_stopped' | 'matrix_changed' | `write_error: ${string}` | (string & {});
 
 export class RecordingSession {
   /** Below this a stop is immediate: nothing worth waiting for is queued. */
@@ -108,6 +108,8 @@ export class RecordingSession {
   readonly lag: LagTracker;
   drainUntilDeviceMs: number | null = null;
   drainDeadline: number | null = null;
+  /** The frames' width (P columns), set by whoever starts the session. */
+  sensorCount: number | null = null;
 
   constructor(
     readonly paths: RecordingPaths,

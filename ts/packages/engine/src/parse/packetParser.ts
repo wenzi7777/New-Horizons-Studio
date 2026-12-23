@@ -320,13 +320,45 @@ function inferSensorCountWithExtensions(flags: number, payload: Uint8Array): num
   return candidates[0]!;
 }
 
-function splitV5Extensions(flags: number, payload: Uint8Array, sensorCount: number | null): [Uint8Array, Extension[]] {
-  if (!(flags & FLAG_EXTENSIONS)) return [payload, []];
-  const count = sensorCount ?? inferSensorCountWithExtensions(flags, payload);
+/**
+ * Whether a packet with extensions reads cleanly at this sensor count:
+ * nothing after the fixed fields, or only known TLVs.
+ */
+function sensorCountFits(flags: number, payload: Uint8Array, sensorCount: number): boolean {
+  const baseLen = sensorCount * (flags & FLAG_RAW_ADC ? 8 : 4) + v5FixedTrailerLen(flags);
+  if (baseLen > payload.length) return false;
+  let extensions: Extension[];
+  try {
+    extensions = parseExtensions(payload.subarray(baseLen));
+  } catch (error) {
+    if (error instanceof PacketParseError) return false;
+    throw error;
+  }
+  return extensions.length === 0 || extensionsAreKnown(extensions, sensorCount);
+}
+
+/** The fixed part, the extensions, and the sensor count they were split at. */
+function splitV5Extensions(flags: number, payload: Uint8Array, sensorCount: number | null): [Uint8Array, Extension[], number | null] {
+  if (!(flags & FLAG_EXTENSIONS)) return [payload, [], sensorCount];
+  let count: number;
+  if (sensorCount === null) count = inferSensorCountWithExtensions(flags, payload);
+  else {
+    count = sensorCount;
+    if (!sensorCountFits(flags, payload, count)) {
+      // The caller's count is what the device last reported; its matrix may
+      // have been changed since, behind the caller's back. The packet itself
+      // decides when it can (not with a TLV type newer than this parser).
+      try {
+        count = inferSensorCountWithExtensions(flags, payload);
+      } catch (error) {
+        if (!(error instanceof PacketParseError)) throw error;
+      }
+    }
+  }
   const baseLen = count * (flags & FLAG_RAW_ADC ? 8 : 4) + v5FixedTrailerLen(flags);
   if (baseLen > payload.length) throw new PacketParseError('sensor_count_out_of_range');
   // Python slicing clamps a negative end at 0 from the end; counts are >= 0 here.
-  return [payload.subarray(0, baseLen), parseExtensions(payload.subarray(baseLen))];
+  return [payload.subarray(0, baseLen), parseExtensions(payload.subarray(baseLen)), count];
 }
 
 function floats(view: DataView, offset: number, count: number): number[] {
@@ -375,9 +407,10 @@ export function parseBinaryPacket(packet: Uint8Array, sensorCount: number | null
   if (packet.length < expectedLen) throw new PacketParseError('truncated_payload');
 
   const body = packet.subarray(headerLen, expectedLen);
-  const [basePayload, extensions] = version === ARDUINO_PACKET_VERSION_V5 ? splitV5Extensions(flags, body, sensorCount) : [body, []];
+  const [basePayload, extensions, splitCount] =
+    version === ARDUINO_PACKET_VERSION_V5 ? splitV5Extensions(flags, body, sensorCount) : [body, [], sensorCount];
   const basePayloadLen = basePayload.length;
-  const count = sensorCount ?? inferSensorCount(flags, basePayloadLen, version);
+  const count = splitCount ?? inferSensorCount(flags, basePayloadLen, version);
 
   const matrixEnd = headerLen + count * 4;
   const baseExpectedLen = headerLen + basePayloadLen;

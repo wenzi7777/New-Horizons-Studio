@@ -65,6 +65,32 @@ describe('recording switch', () => {
   });
 });
 
+describe('a matrix changed from somewhere else', () => {
+  const range = [0x02, 8, 1, 1, 0xd0, 0x07, 0, 0, 0, 0]; // uS, auto, 2000 mV
+  const frame = (count: number, frameId: number, value = 0) =>
+    encodePacket({ uid: UID, frameId, matrix: Array<number>(count).fill(value), imu: [1, 1, 1, 1, 1, 1, 1], extraTlv: range });
+
+  it('keeps the frames, asks for one status, and records on in a new file', () => {
+    const h = withRecording();
+    h.service.ingestControlFrame({ type: 'status', device_uid: UID, payload: { system: { hardware_model: 'x' }, matrix_shape: { rows: 14, cols: 10 } } }, ADDR);
+    h.service.setRecording(UID, true);
+    const asked = () => h.transport.sent.filter(([, p]) => String(p.request_id).startsWith('matrix-')).map(([, p]) => p.command);
+    h.service.ingestStreamPacket(frame(140, 1));
+    expect(asked()).toEqual([]);
+    for (let i = 2; i <= 4; i++) h.service.ingestStreamPacket(frame(154, i, i === 3 ? 2.5 : 0));
+    expect(asked()).toEqual(['status']);
+    h.clock.advance(11);
+    h.service.ingestStreamPacket(frame(154, 5));
+    expect(asked()).toEqual(['status', 'status']);
+    h.service.setRecording(UID, false);
+    const tables = [...h.sink.files].filter(([p]) => p.endsWith('.data.csv')).map(([, text]) => text.trim().split(/\r?\n/).map((line) => line.split(',')));
+    expect(tables.map((rows) => [rows.length - 1, rows[0]!.filter((name) => name.startsWith('P')).length])).toEqual([[1, 140], [4, 154]]);
+    expect(tables.every((rows) => rows.every((row) => row.length === rows[0]!.length))).toBe(true);
+    const reasons = [...h.sink.files].filter(([p]) => p.endsWith('.meta.json')).map(([, text]) => JSON.parse(text).recording.stop_reason);
+    expect(reasons).toEqual(['matrix_changed', 'user']);
+  });
+});
+
 describe('Python float fidelity', () => {
   it('device JSON keeps 1.0 a float in the table (parsePyJson)', () => {
     const h = makeService();

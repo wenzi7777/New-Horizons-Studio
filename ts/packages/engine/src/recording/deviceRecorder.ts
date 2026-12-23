@@ -304,6 +304,12 @@ export class DeviceRecorder {
     if (!Array.isArray(pressures)) return null;
     const nowUs = this.deps.clock.nowEpochUs();
     let session = this.session;
+    if (session !== null && session.sensorCount !== null && session.sensorCount !== pressures.length) {
+      // The matrix changed mid-recording: one file has one set of columns,
+      // so this one ends here and a new one starts.
+      this.finishRecording('matrix_changed', session);
+      session = null;
+    }
     if (session === null) {
       // A frame let through just as its recording ended must not start a new one.
       if (!this.enabledFlag) return null;
@@ -317,6 +323,7 @@ export class DeviceRecorder {
         ...(this.deps.serverTimeZone !== undefined ? { serverTimeZone: this.deps.serverTimeZone } : {}),
       });
       session = new RecordingSession(paths, meta, this.deps.sink, this.deps.clock);
+      session.sensorCount = pressures.length;
       this.session = session;
       this.samplePath = paths.data;
       this.frameClock = new FrameClock();

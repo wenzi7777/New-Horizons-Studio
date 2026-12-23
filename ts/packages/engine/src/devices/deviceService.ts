@@ -48,6 +48,8 @@ export const STREAM_STATUS_INTERVAL_MS = 5_000;
 export const CONNECT_STATUS_RETRY_MS = 15_000;
 /** ...at most this many times. */
 export const CONNECT_STATUS_TRIES = 5;
+/** How often a device whose frames no longer match its reported matrix is asked for a status (MATRIX_STATUS_RETRY_SEC). */
+export const MATRIX_STATUS_RETRY_MS = 10_000;
 /** The Backend kept partial chunked results 30 s (its result_chunks.py); the Gateway 10 s. */
 export const RESULT_CHUNK_TTL_MS = 30_000;
 export const PROTOCOL_NAME = 'NHO/Arduino/1';
@@ -188,6 +190,7 @@ export class DeviceService {
   private readonly streamStatusAt = new Map<string, number>();
   /** Attached devices that (re)connected and still owe a full status: tries so far and when the last went out. */
   private readonly statusOwed = new Map<string, { tries: number; atMono: number | null }>();
+  private readonly matrixStatusAskedAt = new Map<string, number>();
   private transport: CommandTransport | null = null;
   private runtime: GatewayRuntime | null = null;
   private lastPeriodicAt: number | null = null;
@@ -542,9 +545,10 @@ export class DeviceService {
    */
   ingestStreamPacket(packet: Uint8Array, source = 'udp'): void {
     if (isHeartbeatPacket(packet)) return;
+    const knownCount = extensionSensorCount(packet, (uid) => this.table.devices.get(uid) ?? null);
     let parsed: ParsedPacket;
     try {
-      parsed = parseBinaryPacket(packet, extensionSensorCount(packet, (uid) => this.table.devices.get(uid) ?? null));
+      parsed = parseBinaryPacket(packet, knownCount);
     } catch (error) {
       if (error instanceof PacketParseError) return;
       throw error;
@@ -559,6 +563,25 @@ export class DeviceService {
       if (result.recording_lag_ms !== undefined) frame.recording_lag_ms = result.recording_lag_ms;
     }
     this.table.recordParsed(deviceUid, frame, source);
+    if (knownCount !== null && parsed.p.length !== knownCount) this.askChangedMatrix(deviceUid);
+  }
+
+  /**
+   * datagram_ingest._ask_changed_matrix: the frames no longer have the matrix
+   * the device last reported -- it was changed from somewhere else (the
+   * Desktop, a script on the LAN). Asks for a full status, which brings the
+   * new layout, and not on every frame.
+   */
+  private askChangedMatrix(deviceUid: string): void {
+    const now = this.clock.monotonicMs();
+    const last = this.matrixStatusAskedAt.get(deviceUid);
+    if (last !== undefined && now - last < MATRIX_STATUS_RETRY_MS) return;
+    this.matrixStatusAskedAt.set(deviceUid, now);
+    try {
+      this.publishCommand(deviceUid, { command: 'status', quiet: true, request_id: `matrix-${this.newRequestId()}` });
+    } catch {
+      // Offline or booting: asked again on a later frame.
+    }
   }
 
   // -- recording ----------------------------------------------------------------
