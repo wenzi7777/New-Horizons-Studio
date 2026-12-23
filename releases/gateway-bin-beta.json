@@ -1,31 +1,31 @@
 {
-  "version": "v2.35.0",
-  "notes_url": "https://raw.githubusercontent.com/wenzi7777/New-Horizons-Studio/studio-v2.35.0/releases/notes/studio-v2.35.0.md",
-  "released_at": "2026-12-22T14:41:04.059Z",
+  "version": "v2.35.1",
+  "notes_url": "https://raw.githubusercontent.com/wenzi7777/New-Horizons-Studio/studio-v2.35.1/releases/notes/studio-v2.35.1.md",
+  "released_at": "2026-12-23T11:46:42.724Z",
   "assets": {
     "darwin-arm64": {
-      "url": "https://github.com/wenzi7777/New-Horizons-Studio/releases/download/studio-v2.35.0/nh-studio-headless-darwin-arm64",
-      "sha256": "414c939ab20c75c2f8d4ab6a35e622573e84872d1ff9ef120a85e449cfe67671",
+      "url": "https://github.com/wenzi7777/New-Horizons-Studio/releases/download/studio-v2.35.1/nh-studio-headless-darwin-arm64",
+      "sha256": "367968968636c54d381a85eea911544cfea35f8b151edcb06a88388f60e1f574",
       "size": 111916800
     },
     "darwin-x64": {
-      "url": "https://github.com/wenzi7777/New-Horizons-Studio/releases/download/studio-v2.35.0/nh-studio-headless-darwin-x64",
-      "sha256": "ca85292fd94cb71736167ce76ea446b4a199e723691b8c217a50d480a3ac34df",
+      "url": "https://github.com/wenzi7777/New-Horizons-Studio/releases/download/studio-v2.35.1/nh-studio-headless-darwin-x64",
+      "sha256": "2ff84125cb384efedfbb035f55429b9bc94c4c9242db161a305b3a1ac377f7e1",
       "size": 114395408
     },
     "win32-x64": {
-      "url": "https://github.com/wenzi7777/New-Horizons-Studio/releases/download/studio-v2.35.0/nh-studio-headless-win32-x64.exe",
-      "sha256": "a4fbd37eadc576e880ee6a906b0f051be51469ffb3f79fbbebf6f35db76a1b03",
-      "size": 86412288
+      "url": "https://github.com/wenzi7777/New-Horizons-Studio/releases/download/studio-v2.35.1/nh-studio-headless-win32-x64.exe",
+      "sha256": "fdea84ffcdbe4ee77f653472f397987808303cefcce1ae1523606632b62d1149",
+      "size": 86413312
     },
     "linux-x64": {
-      "url": "https://github.com/wenzi7777/New-Horizons-Studio/releases/download/studio-v2.35.0/nh-studio-headless-linux-x64",
-      "sha256": "2a8ca7be194789846b550e2da66b24ee52dd2dc592a6301be59ef5d0806c1100",
+      "url": "https://github.com/wenzi7777/New-Horizons-Studio/releases/download/studio-v2.35.1/nh-studio-headless-linux-x64",
+      "sha256": "17ce754cf85f206a7a0429231f0ba3c5a175d17a698fa69a95c3f558691e068a",
       "size": 123931840
     },
     "linux-arm64": {
-      "url": "https://github.com/wenzi7777/New-Horizons-Studio/releases/download/studio-v2.35.0/nh-studio-headless-linux-arm64",
-      "sha256": "c2361fb90bbaa8ab0cff5a59897e4384c4a5aac6483df3d169535b5b043a306f",
+      "url": "https://github.com/wenzi7777/New-Horizons-Studio/releases/download/studio-v2.35.1/nh-studio-headless-linux-arm64",
+      "sha256": "005da07334c47ef9b3f1bcb6ebb43f0a2f3bd4c2b7eba8dbc16ed378bbb7a4de",
       "size": 121179264
     }
   }
